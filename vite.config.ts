@@ -15,7 +15,16 @@ export default defineConfig({
                 quoteStyle: "double"
             },
             prerender: {
-                enabled: true
+                enabled: true,
+                // Only prerender pages, never static assets. The prerenderer
+                // crawls <a href> links and writes each response back to
+                // dist/client as text, which corrupts binary files (e.g. the
+                // full-size PNGs linked from the docs thumbnails) and
+                // overwrites Vite's verbatim copy from public/.
+                filter: (page) =>
+                    !/\.(?:png|jpe?g|gif|webp|avif|svg|ico|pdf|zip|uf2)$/i.test(
+                        page.path.split(/[?#]/)[0],
+                    ),
             }
         }),
         react(),
