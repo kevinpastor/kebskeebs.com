@@ -1,8 +1,26 @@
 import { Effect, EffectComposer, EffectPass, RenderPass } from 'postprocessing';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import * as THREE from 'three';
 
-const createTouchTexture = () => {
+interface TouchPoint {
+    x: number;
+    y: number;
+    age: number;
+    force: number;
+    vx: number;
+    vy: number;
+}
+
+interface TouchTexture {
+    canvas: HTMLCanvasElement;
+    texture: THREE.Texture;
+    addTouch: (norm: { x: number; y: number }) => void;
+    update: () => void;
+    radiusScale: number;
+    size: number;
+}
+
+const createTouchTexture = (): TouchTexture => {
     const size = 64;
     const canvas = document.createElement('canvas');
     canvas.width = size;
@@ -15,8 +33,8 @@ const createTouchTexture = () => {
     texture.minFilter = THREE.LinearFilter;
     texture.magFilter = THREE.LinearFilter;
     texture.generateMipmaps = false;
-    const trail = [];
-    let last = null;
+    const trail: TouchPoint[] = [];
+    let last: { x: number; y: number } | null = null;
     const maxAge = 64;
     let radius = 0.1 * size;
     const speed = 1 / maxAge;
@@ -24,11 +42,11 @@ const createTouchTexture = () => {
         ctx.fillStyle = 'black';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
     };
-    const drawPoint = p => {
+    const drawPoint = (p: TouchPoint) => {
         const pos = { x: p.x * size, y: (1 - p.y) * size };
-        let intensity = 1;
-        const easeOutSine = t => Math.sin((t * Math.PI) / 2);
-        const easeOutQuad = t => -t * (t - 2);
+        let intensity: number;
+        const easeOutSine = (t: number) => Math.sin((t * Math.PI) / 2);
+        const easeOutQuad = (t: number) => -t * (t - 2);
         if (p.age < maxAge * 0.3) intensity = easeOutSine(p.age / (maxAge * 0.3));
         else intensity = easeOutQuad(1 - (p.age - maxAge * 0.3) / (maxAge * 0.7)) || 0;
         intensity *= p.force;
@@ -43,7 +61,7 @@ const createTouchTexture = () => {
         ctx.arc(pos.x - offset, pos.y - offset, radius, 0, Math.PI * 2);
         ctx.fill();
     };
-    const addTouch = norm => {
+    const addTouch = (norm: { x: number; y: number }) => {
         let force = 0;
         let vx = 0;
         let vy = 0;
@@ -78,7 +96,7 @@ const createTouchTexture = () => {
         texture,
         addTouch,
         update,
-        set radiusScale(v) {
+        set radiusScale(v: number) {
             radius = 0.1 * size * v;
         },
         get radiusScale() {
@@ -88,7 +106,12 @@ const createTouchTexture = () => {
     };
 };
 
-const createLiquidEffect = (texture, opts) => {
+interface LiquidEffectOptions {
+    strength?: number;
+    freq?: number;
+}
+
+const createLiquidEffect = (texture: THREE.Texture, opts?: LiquidEffectOptions) => {
     const fragment = `
     uniform sampler2D uTexture;
     uniform float uStrength;
@@ -109,7 +132,7 @@ const createLiquidEffect = (texture, opts) => {
     }
     `;
     return new Effect('LiquidEffect', fragment, {
-        uniforms: new Map([
+        uniforms: new Map<string, THREE.Uniform>([
             ['uTexture', new THREE.Uniform(texture)],
             ['uStrength', new THREE.Uniform(opts?.strength ?? 0.025)],
             ['uTime', new THREE.Uniform(0)],
@@ -123,7 +146,69 @@ const SHAPE_MAP = {
     circle: 1,
     triangle: 2,
     diamond: 3
-};
+} as const;
+
+type ShapeVariant = keyof typeof SHAPE_MAP;
+
+interface PixelBlastUniforms {
+    uResolution: { value: THREE.Vector2 };
+    uTime: { value: number };
+    uColor: { value: THREE.Color };
+    uClickPos: { value: THREE.Vector2[] };
+    uClickTimes: { value: Float32Array };
+    uShapeType: { value: number };
+    uPixelSize: { value: number };
+    uScale: { value: number };
+    uDensity: { value: number };
+    uPixelJitter: { value: number };
+    uEnableRipples: { value: number };
+    uRippleSpeed: { value: number };
+    uRippleThickness: { value: number };
+    uRippleIntensity: { value: number };
+    uEdgeFade: { value: number };
+}
+
+interface ThreeState {
+    renderer: THREE.WebGLRenderer;
+    scene: THREE.Scene;
+    camera: THREE.OrthographicCamera;
+    material: THREE.ShaderMaterial;
+    clock: THREE.Clock;
+    clickIx: number;
+    uniforms: PixelBlastUniforms;
+    resizeObserver: ResizeObserver;
+    raf: number;
+    quad: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+    timeOffset: number;
+    composer?: EffectComposer;
+    touch?: TouchTexture;
+    liquidEffect?: Effect;
+}
+
+interface PixelBlastProps {
+    variant?: ShapeVariant;
+    pixelSize?: number;
+    color?: string;
+    className?: string;
+    style?: CSSProperties;
+    antialias?: boolean;
+    patternScale?: number;
+    patternDensity?: number;
+    liquid?: boolean;
+    liquidStrength?: number;
+    liquidRadius?: number;
+    pixelSizeJitter?: number;
+    enableRipples?: boolean;
+    rippleIntensityScale?: number;
+    rippleThickness?: number;
+    rippleSpeed?: number;
+    liquidWobbleSpeed?: number;
+    autoPauseOffscreen?: boolean;
+    speed?: number;
+    transparent?: boolean;
+    edgeFade?: number;
+    noiseAmount?: number;
+}
 
 const VERTEX_SRC = `
 void main() {
@@ -323,18 +408,18 @@ export const PixelBlast = ({
     transparent = true,
     edgeFade = 0.5,
     noiseAmount = 0
-}) => {
-    const containerRef = useRef(null);
+}: PixelBlastProps) => {
+    const containerRef = useRef<HTMLDivElement>(null);
     const visibilityRef = useRef({ visible: true });
     const speedRef = useRef(speed);
 
-    const threeRef = useRef(null);
-    const prevConfigRef = useRef(null);
+    const threeRef = useRef<ThreeState | null>(null);
+    const prevConfigRef = useRef<{ antialias: boolean; liquid: boolean; noiseAmount: number } | null>(null);
     useEffect(() => {
         const container = containerRef.current;
         if (!container) return;
         speedRef.current = speed;
-        const needsReinitKeys = ['antialias', 'liquid', 'noiseAmount'];
+        const needsReinitKeys = ['antialias', 'liquid', 'noiseAmount'] as const;
         const cfg = { antialias, liquid, noiseAmount };
         let mustReinit = false;
         if (!threeRef.current) mustReinit = true;
@@ -426,9 +511,10 @@ export const PixelBlast = ({
                 return Math.random();
             };
             const timeOffset = randomFloat() * 1000;
-            let composer;
-            let touch;
-            let liquidEffect;
+            let composer: EffectComposer | undefined;
+            let touch: TouchTexture | undefined;
+            let liquidEffect: Effect | undefined;
+            let noiseEffect: Effect | undefined;
             if (liquid) {
                 touch = createTouchTexture();
                 touch.radiusScale = liquidRadius;
@@ -448,11 +534,11 @@ export const PixelBlast = ({
                     composer = new EffectComposer(renderer);
                     composer.addPass(new RenderPass(scene, camera));
                 }
-                const noiseEffect = new Effect(
+                noiseEffect = new Effect(
                     'NoiseEffect',
                     `uniform float uTime; uniform float uAmount; float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453);} void mainUv(inout vec2 uv){} void mainImage(const in vec4 inputColor,const in vec2 uv,out vec4 outputColor){ float n=hash(floor(uv*vec2(1920.0,1080.0))+floor(uTime*60.0)); float g=(n-0.5)*uAmount; outputColor=inputColor+vec4(vec3(g),0.0);} `,
                     {
-                        uniforms: new Map([
+                        uniforms: new Map<string, THREE.Uniform>([
                             ['uTime', new THREE.Uniform(0)],
                             ['uAmount', new THREE.Uniform(noiseAmount)]
                         ])
@@ -460,11 +546,11 @@ export const PixelBlast = ({
                 );
                 const noisePass = new EffectPass(camera, noiseEffect);
                 noisePass.renderToScreen = true;
-                if (composer && composer.passes.length > 0) composer.passes.forEach(p => (p.renderToScreen = false));
+                if (composer && composer.passes.length > 0) composer.passes.forEach(p => { p.renderToScreen = false; });
                 composer.addPass(noisePass);
             }
             if (composer) composer.setSize(renderer.domElement.width, renderer.domElement.height);
-            const mapToPixels = e => {
+            const mapToPixels = (e: PointerEvent) => {
                 const rect = renderer.domElement.getBoundingClientRect();
                 const scaleX = renderer.domElement.width / rect.width;
                 const scaleY = renderer.domElement.height / rect.height;
@@ -477,14 +563,14 @@ export const PixelBlast = ({
                     h: renderer.domElement.height
                 };
             };
-            const onPointerDown = e => {
+            const onPointerDown = (e: PointerEvent) => {
                 const { fx, fy } = mapToPixels(e);
                 const ix = threeRef.current?.clickIx ?? 0;
                 uniforms.uClickPos.value[ix].set(fx, fy);
                 uniforms.uClickTimes.value[ix] = uniforms.uTime.value;
                 if (threeRef.current) threeRef.current.clickIx = (ix + 1) % MAX_CLICKS;
             };
-            const onPointerMove = e => {
+            const onPointerMove = (e: PointerEvent) => {
                 if (!touch) return;
                 const { fx, fy, w, h } = mapToPixels(e);
                 touch.addTouch({ x: fx / w, y: fy / h });
@@ -495,24 +581,23 @@ export const PixelBlast = ({
             renderer.domElement.addEventListener('pointermove', onPointerMove, {
                 passive: true
             });
-            let raf = 0;
+            let raf: number;
             const animate = () => {
                 if (autoPauseOffscreen && !visibilityRef.current.visible) {
                     raf = requestAnimationFrame(animate);
                     return;
                 }
                 uniforms.uTime.value = timeOffset + clock.getElapsedTime() * speedRef.current;
-                if (liquidEffect) liquidEffect.uniforms.get('uTime').value = uniforms.uTime.value;
+                if (liquidEffect) {
+                    const u = liquidEffect.uniforms.get('uTime');
+                    if (u) u.value = uniforms.uTime.value;
+                }
+                if (noiseEffect) {
+                    const u = noiseEffect.uniforms.get('uTime');
+                    if (u) u.value = uniforms.uTime.value;
+                }
                 if (composer) {
                     if (touch) touch.update();
-                    composer.passes.forEach(p => {
-                        const effs = p.effects;
-                        if (effs)
-                            effs.forEach(eff => {
-                                const u = eff.uniforms?.get('uTime');
-                                if (u) u.value = uniforms.uTime.value;
-                            });
-                    });
                     composer.render();
                 } else renderer.render(scene, camera);
                 raf = requestAnimationFrame(animate);
@@ -536,6 +621,7 @@ export const PixelBlast = ({
             };
         } else {
             const t = threeRef.current;
+            if (!t) return;
             t.uniforms.uShapeType.value = SHAPE_MAP[variant] ?? 0;
             t.uniforms.uPixelSize.value = pixelSize * t.renderer.getPixelRatio();
             t.uniforms.uColor.value.set(color);
@@ -550,7 +636,7 @@ export const PixelBlast = ({
             if (transparent) t.renderer.setClearAlpha(0);
             else t.renderer.setClearColor(0x000000, 1);
             if (t.liquidEffect) {
-                const uStrength = t.liquidEffect;
+                const uStrength = t.liquidEffect.uniforms.get('uStrength');
                 if (uStrength) uStrength.value = liquidStrength;
                 const uFreq = t.liquidEffect.uniforms.get('uFreq');
                 if (uFreq) uFreq.value = liquidWobbleSpeed;
