@@ -25,5 +25,9 @@ dist-ssr
 
 .content-collections
 .wrangler
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example
 
 *.HEIC
