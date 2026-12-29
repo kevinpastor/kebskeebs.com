@@ -5,21 +5,19 @@ title: Firmware
 
 # 17. Firmware
 
-> TODO Offer default firmware.
+1. Download the latest `.uf2` file from the [Challenger releases page](https://github.com/kevinpastor/challenger/releases).
 
-> TODO Mention "flash"
+2. Connect the keyboard to your computer over USB-C.
 
-> TODO Mention ZMK Studio
+    [![Keyboard connected to a computer over USB-C](/docs/firmware/step-1_thumbnail.png)](/docs/firmware/step-1.png)
 
-1. Connect the keyboard to your computer.
-
-    [![TODO](/docs/firmware/step-1_thumbnail.png)](/docs/firmware/step-1.png)
-
-2. Double-tap the reset button within 500ms.
+3. Double-tap the reset button within 500ms.
     * The keyboard should appear as a USB drive called `NICENANO`.
 
-    [![TODO](/docs/firmware/step-2_thumbnail.png)](/docs/firmware/step-2.png)
+    [![Reset button](/docs/firmware/step-2_thumbnail.png)](/docs/firmware/step-2.png)
 
-3. Copy the `.uf2` file into the mounted drive.
+4. Copy the `.uf2` file into the mounted drive.
     * An error may be reported after copying the file, but [this is expected](https://zmk.dev/docs/troubleshooting/flashing-issues#file-transfer-error) and can be ignored.
-    * Once flashed, the drive will disappear and the keyboard will restart automatically.
+    * The drive disappears and the keyboard restarts automatically once flashed.
+
+For additional help, see ZMK's [flashing issues troubleshooting page](https://zmk.dev/docs/troubleshooting/flashing-issues).
