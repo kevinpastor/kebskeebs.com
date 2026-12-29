@@ -17,7 +17,5 @@ title: Firmware
     [![Reset button](/docs/firmware/step-2_thumbnail.png)](/docs/firmware/step-2.png)
 
 4. Copy the `.uf2` file into the mounted drive.
-    * An error may be reported after copying the file, but [this is expected](https://zmk.dev/docs/troubleshooting/flashing-issues#file-transfer-error) and can be ignored.
-    * The drive disappears and the keyboard restarts automatically once flashed.
 
 For additional help, see ZMK's [flashing issues troubleshooting page](https://zmk.dev/docs/troubleshooting/flashing-issues).
